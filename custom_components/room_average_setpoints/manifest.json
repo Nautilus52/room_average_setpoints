@@ -1,0 +1,15 @@
+{
+  "domain": "room_average_setpoints",
+  "name": "Room Average Setpoints",
+  "codeowners": [
+    "@Nautilus52"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/Nautilus52/room_average_setpoints",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/Nautilus52/room_average_setpoints/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

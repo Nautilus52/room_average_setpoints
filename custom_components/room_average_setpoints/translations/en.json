@@ -1,0 +1,90 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Room Average Setpoints",
+        "description": "Shared settings. Add your zones after this.",
+        "data": {
+          "outage_entity": "Outage sensor",
+          "weather_entity": "Weather",
+          "sun_min_elevation": "Lowest sun height",
+          "sun_max_cloud_cover": "Sunny below this cloud cover"
+        },
+        "data_description": {
+          "outage_entity": "Optional. While this is on, setpoints are left alone.",
+          "weather_entity": "Optional. Needed only for 'Pause when sunny'.",
+          "sun_min_elevation": "The sun must be higher than this, in degrees above the horizon."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Already set up. Add zones to the existing entry."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Shared settings",
+        "data": {
+          "outage_entity": "Outage sensor",
+          "weather_entity": "Weather",
+          "sun_min_elevation": "Lowest sun height",
+          "sun_max_cloud_cover": "Sunny below this cloud cover"
+        },
+        "data_description": {
+          "outage_entity": "Optional. While this is on, setpoints are left alone.",
+          "weather_entity": "Optional. Needed only for 'Pause when sunny'.",
+          "sun_min_elevation": "The sun must be higher than this, in degrees above the horizon."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "zone": {
+      "entry_type": "Zone",
+      "initiate_flow": {
+        "user": "Add zone",
+        "reconfigure": "Change zone"
+      },
+      "step": {
+        "user": {
+          "title": "Zone",
+          "description": "One thermostat and the rooms it should follow.",
+          "data": {
+            "name": "Name",
+            "climate_entity": "Thermostat",
+            "room_sensors": "Room temperature sensors",
+            "thermostat_sensor": "Thermostat temperature sensor",
+            "max_offset": "Largest offset"
+          },
+          "data_description": {
+            "thermostat_sensor": "Optional. Only if the thermostat itself doesn't report its temperature.",
+            "max_offset": "The setpoint is never moved further than this from the desired temperature."
+          }
+        },
+        "reconfigure": {
+          "title": "Zone",
+          "description": "One thermostat and the rooms it should follow.",
+          "data": {
+            "name": "Name",
+            "climate_entity": "Thermostat",
+            "room_sensors": "Room temperature sensors",
+            "thermostat_sensor": "Thermostat temperature sensor",
+            "max_offset": "Largest offset"
+          },
+          "data_description": {
+            "thermostat_sensor": "Optional. Only if the thermostat itself doesn't report its temperature.",
+            "max_offset": "The setpoint is never moved further than this from the desired temperature."
+          }
+        }
+      },
+      "error": {
+        "need_one": "Pick at least one sensor.",
+        "already_used": "Another zone already uses this thermostat."
+      },
+      "abort": {
+        "reconfigure_successful": "Zone changed."
+      }
+    }
+  }
+}
