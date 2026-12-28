@@ -195,9 +195,9 @@ async def test_heat_mode_with_two_setpoints(hass, freezer):
     await e.set(T, "heat", temperature=None, target_temp_low=68, target_temp_high=72)
     await on(e)
     assert e.v(STATUS) == "Following the room average"
-    assert (e.t("target_temp_low"), e.t("target_temp_high")) == (69, 75)
+    assert (e.t("target_temp_low"), e.t("target_temp_high")) == (69, 72)
     await e.wait(60)
-    assert (e.t("target_temp_low"), e.t("target_temp_high")) == (71, 75)
+    assert (e.t("target_temp_low"), e.t("target_temp_high")) == (71, 74)
     assert all({"target_temp_low", "target_temp_high"} <= set(c) and "temperature" not in c for c in e.calls)
     await e.set(T, "heat", target_temp_low=73)               # two up at the wall
     assert e.v(HEAT) == "70.0" and e.v(COOL) == "72.0"
@@ -205,6 +205,37 @@ async def test_heat_mode_with_two_setpoints(hass, freezer):
     assert e.v(STATUS) == "Heating and cooling are off"
     await e.set(T, "heat", target_temp_low=None, target_temp_high=None)
     assert "No setpoint found" in e.v(STATUS)
+
+
+async def test_ignored_cooling_setpoint_does_not_speed_up_the_heat(hass, freezer):
+    """A thermostat that locks its cooling setpoint while heating."""
+    e = await start(hass, freezer, reading=72, rooms=(68, 68))
+    await e.set(T, "heat", temperature=None, target_temp_low=68, target_temp_high=72)
+
+    async def heat_only(call):
+        e.calls.append(dict(call.data))
+        assert call.data["target_temp_low"] <= call.data["target_temp_high"]   # or it is refused
+        st = hass.states.get(T)
+        new = {k: v for k, v in call.data.items() if k == "target_temp_low" or (k == "target_temp_high" and st.state != "heat")}
+        hass.states.async_set(T, st.state, {**st.attributes, **new})
+
+    hass.services.async_register("climate", "set_temperature", heat_only)
+    await on(e)
+    for minute, heat in ((8, 69), (4, 70), (10, 71), (10, 72)):
+        await e.wait(minute)
+        assert e.t("target_temp_low") == heat
+    e.calls.clear()
+    await e.wait(60)
+    assert e.t("target_temp_low") == 72 and e.t("target_temp_high") == 72
+    assert e.v(HEAT) == "68.0" and e.v(COOL) == "72.0"       # not mistaken for a wall change
+    assert e.calls == []                                     # nothing left to say
+    await e.call("number", "set_value", HEAT, value=70)
+    assert e.t("target_temp_low") == 74                      # above the locked one is fine
+    await e.call("number", "set_value", HEAT, value=68)
+    await e.set(T, "heat_cool")                              # unlocked: opens up at once
+    await e.wait(1)
+    assert (e.t("target_temp_low"), e.t("target_temp_high")) == (72, 77)
+    assert e.v(HEAT) == "68.0" and e.v(COOL) == "73.0"       # 73: kept 3 above the 70 above
 
 
 async def test_sun_pause(hass, freezer):

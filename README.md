@@ -41,6 +41,7 @@ Each zone gets its own device, named "*Zone* room average".
 
 - **Changing the temperature:** use the *Desired* numbers or the thermostat itself. Two degrees up at the wall means two degrees up in the rooms, even if it was changed while Home Assistant was down.
 - **One step at a time:** automatic adjustments that ask for more heating or cooling move one degree every 10 minutes, so they don't trigger backup heat. Changes made by a person go through at once.
+- **Two setpoints:** in Heat mode only the heating setpoint is adjusted, and in Cool mode only the cooling one, because many thermostats lock the other. In Auto both move together.
 - **No flapping:** the setpoint has to be at least ¾ of a degree off before it moves.
 - **Missing readings:** at least two room sensors must be working. Otherwise the last offset is kept for 2 hours, then the thermostat goes back to normal. Sensors silent for 6 hours are ignored.
 - **Pause when sunny** (optional): drops the offset while the sun is up and the sky is clear, for rooms with big windows.

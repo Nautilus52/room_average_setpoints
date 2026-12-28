@@ -33,6 +33,7 @@ from .const import (
     DEFAULT_SUN_ELEVATION,
     DOMAIN,
     HOLD_OFFSET_S,
+    MAX_RETRIES,
     OUTAGE_UNKNOWN_S,
     SENSOR_MAX_AGE_S,
     SUBENTRY_ZONE,
@@ -57,7 +58,7 @@ def sides(st: State) -> dict[str, str]:
     """Which setpoints this thermostat has now, and the attribute each one is in.
 
     Some thermostats keep separate heating and cooling setpoints even in plain heat
-    or cool mode. Both are then moved together, so they never end up too close.
+    or cool mode, so this can return both there. See active_sides.
     """
     if st.state not in ("heat", "cool", "heat_cool", "auto"):
         return {}
@@ -67,6 +68,15 @@ def sides(st: State) -> dict[str, str]:
     if _is_number(attrs.get("target_temp_low")) and _is_number(attrs.get("target_temp_high")):
         return {HEAT: "target_temp_low", COOL: "target_temp_high"}
     return {}
+
+
+def active_sides(st: State) -> dict[str, str]:
+    """The setpoints in use. In heat or cool mode the other one does nothing, and
+    many thermostats lock it, so it is left alone."""
+    return {
+        side: attr for side, attr in sides(st).items()
+        if st.state not in ("heat", "cool") or side == st.state
+    }
 
 
 @dataclass
@@ -101,6 +111,7 @@ class Zone:
         self.average: float | None = None
         self.status = "Off"
         self.next_apply = 0.0
+        self.retries = 0
         self.lock = asyncio.Lock()
 
     # ---------------------------------------------------------------- readings
@@ -122,7 +133,7 @@ class Zone:
         return st if st is not None and st.state not in BAD else None
 
     def _current(self, st: State) -> dict[str, float]:
-        return {side: float(st.attributes[attr]) for side, attr in sides(st).items()}
+        return {side: float(st.attributes[attr]) for side, attr in active_sides(st).items()}
 
     def step(self, st: State) -> float:
         default = 1.0 if self.controller.fahrenheit else 0.5
@@ -178,14 +189,21 @@ class Zone:
             z.held, z.mode = False, st.state
             z.sent.update(current)
             z.before.clear()
+            self.next_apply = now                             # may have been out of use until now
+        for side, attr in sides(st).items():
+            z.desired.setdefault(side, float(st.attributes[attr]))
         for side, value in current.items():
-            z.desired.setdefault(side, value)
             z.sent.setdefault(side, value)
         if self._adopt(current, self.step(st)):
             _LOGGER.debug("%s: changed at the thermostat to %s", self.name, current)
-        if by_user or now >= self.next_apply or (z.before and now - z.sent_at >= WRITE_CONFIRM_S):
+        if by_user or now >= self.next_apply:
             self.next_apply = now + APPLY_EVERY_S
             await self._send(st, current, now, by_user=by_user)
+        elif z.before and self.retries < MAX_RETRIES and now - z.sent_at >= WRITE_CONFIRM_S:
+            # Say the same again. Not a new step: that would speed up the heating.
+            self.retries += 1
+            z.sent_at = now
+            await self._call(st, {side: z.sent[side] for side in current})
 
     def _adopt(self, current: dict[str, float], step: float) -> bool:
         """A setpoint we didn't send was set at the thermostat: move the desired temperature."""
@@ -223,12 +241,27 @@ class Zone:
         changed = {s: t for s, t in targets.items() if abs(t - current[s]) >= step / 2}
         if not changed:
             return
-        attrs = sides(st)
         # Remembered before sending, so the echo is recognised as ours
         z.before.update({s: current[s] for s in changed})
+        if any(abs(t - z.sent.get(s, t)) >= step / 2 for s, t in targets.items()):
+            self.retries = 0                                  # something new to say
         z.sent.update(targets)
         z.sent_at = now
         await self.controller.save_now()
+        await self._call(st, targets)
+
+    async def _call(self, st: State, targets: dict[str, float]) -> None:
+        attrs = sides(st)
+        if len(attrs) > len(targets):
+            # Home Assistant wants both or neither, and never the wrong way round.
+            # The one not in use stays put unless the other gets too close to it.
+            gap = self.controller.min_gap
+            low = float(st.attributes[attrs[HEAT]])
+            high = float(st.attributes[attrs[COOL]])
+            if HEAT in targets:
+                targets = {**targets, COOL: max(high, targets[HEAT] + gap)}
+            else:
+                targets = {**targets, HEAT: min(low, targets[COOL] - gap)}
         try:
             await self.hass.services.async_call(
                 "climate", "set_temperature",
@@ -246,7 +279,7 @@ class Zone:
             current = self._current(st) if st else {}
             if on and not z.enabled:
                 # Start from what the thermostat is set to
-                z.desired.update(current)
+                z.desired.update({s: float(st.attributes[a]) for s, a in sides(st).items()} if st else {})
                 z.sent.update(current)
                 z.before.clear()
                 z.mode = st.state if st else None

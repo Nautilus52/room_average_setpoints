@@ -22,6 +22,7 @@ DEFAULT_MAX_OFFSET = 4
 TICK_S = 60
 APPLY_EVERY_S = 600             # automatic adjustments, one step at most each time
 WRITE_CONFIRM_S = 120           # a setpoint not taken after this long is sent again
+MAX_RETRIES = 2                 # then not again until the next regular adjustment
 SENSOR_MAX_AGE_S = 6 * 3600     # a sensor silent for this long is left out
 HOLD_OFFSET_S = 2 * 3600        # keep the last offset this long when readings are missing
 OUTAGE_UNKNOWN_S = 300          # wait this long for the outage entity after a restart
