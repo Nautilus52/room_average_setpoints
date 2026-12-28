@@ -49,13 +49,22 @@ HEAT, COOL = "heat", "cool"
 BAD = (None, "", "unknown", "unavailable")
 
 
-def sides(mode: str) -> dict[str, str]:
-    """Which setpoints matter in this HVAC mode, and the attribute each one is in."""
-    if mode == "heat":
-        return {HEAT: "temperature"}
-    if mode == "cool":
-        return {COOL: "temperature"}
-    if mode in ("heat_cool", "auto"):
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def sides(st: State) -> dict[str, str]:
+    """Which setpoints this thermostat has now, and the attribute each one is in.
+
+    Some thermostats keep separate heating and cooling setpoints even in plain heat
+    or cool mode. Both are then moved together, so they never end up too close.
+    """
+    if st.state not in ("heat", "cool", "heat_cool", "auto"):
+        return {}
+    attrs = st.attributes
+    if st.state in ("heat", "cool") and _is_number(attrs.get("temperature")):
+        return {HEAT if st.state == "heat" else COOL: "temperature"}
+    if _is_number(attrs.get("target_temp_low")) and _is_number(attrs.get("target_temp_high")):
         return {HEAT: "target_temp_low", COOL: "target_temp_high"}
     return {}
 
@@ -113,12 +122,7 @@ class Zone:
         return st if st is not None and st.state not in BAD else None
 
     def _current(self, st: State) -> dict[str, float]:
-        out = {}
-        for side, attr in sides(st.state).items():
-            value = st.attributes.get(attr)
-            if isinstance(value, (int, float)):
-                out[side] = float(value)
-        return out
+        return {side: float(st.attributes[attr]) for side, attr in sides(st).items()}
 
     def step(self, st: State) -> float:
         default = 1.0 if self.controller.fahrenheit else 0.5
@@ -162,7 +166,11 @@ class Zone:
             return
         current = self._current(st)
         if not current:
-            z.mode, self.status = st.state, "Heating and cooling are off"
+            z.mode = st.state
+            self.status = (
+                "Heating and cooling are off" if st.state == "off"
+                else f"No setpoint found (thermostat mode: {st.state})"
+            )
             return
         if z.held or st.state != z.mode:
             # Setpoints may have been changed for the outage, or belong to another
@@ -215,7 +223,7 @@ class Zone:
         changed = {s: t for s, t in targets.items() if abs(t - current[s]) >= step / 2}
         if not changed:
             return
-        attrs = sides(st.state)
+        attrs = sides(st)
         # Remembered before sending, so the echo is recognised as ours
         z.before.update({s: current[s] for s in changed})
         z.sent.update(targets)

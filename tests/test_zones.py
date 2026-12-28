@@ -189,6 +189,24 @@ async def test_mode_changes_and_auto(hass, freezer):
     assert float(e.v(COOL)) == 80 and e.t("target_temp_high") == 80
 
 
+async def test_heat_mode_with_two_setpoints(hass, freezer):
+    """Thermostats that keep a heating and a cooling setpoint in plain heat mode."""
+    e = await start(hass, freezer, reading=68.7, rooms=(65.3, 65.3))
+    await e.set(T, "heat", temperature=None, target_temp_low=68, target_temp_high=72)
+    await on(e)
+    assert e.v(STATUS) == "Following the room average"
+    assert (e.t("target_temp_low"), e.t("target_temp_high")) == (69, 75)
+    await e.wait(60)
+    assert (e.t("target_temp_low"), e.t("target_temp_high")) == (71, 75)
+    assert all({"target_temp_low", "target_temp_high"} <= set(c) and "temperature" not in c for c in e.calls)
+    await e.set(T, "heat", target_temp_low=73)               # two up at the wall
+    assert e.v(HEAT) == "70.0" and e.v(COOL) == "72.0"
+    await e.set(T, "off")
+    assert e.v(STATUS) == "Heating and cooling are off"
+    await e.set(T, "heat", target_temp_low=None, target_temp_high=None)
+    assert "No setpoint found" in e.v(STATUS)
+
+
 async def test_sun_pause(hass, freezer):
     e = await start(hass, freezer, reading=72, rooms=(69, 69))
     await e.call("switch", "turn_on", SUNP)
